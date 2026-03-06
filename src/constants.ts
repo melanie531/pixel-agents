@@ -32,6 +32,11 @@ export const LAYOUT_FILE_POLL_INTERVAL_MS = 2000;
 // ── Settings Persistence ────────────────────────────────────
 export const GLOBAL_KEY_SOUND_ENABLED = 'pixel-agents.soundEnabled';
 
+// ── OpenClaw Integration ───────────────────────────────────
+export const OPENCLAW_SCAN_INTERVAL_MS = 3000;
+export const OPENCLAW_SESSION_STALE_MS = 120_000; // 2 min — remove agent if JSONL not written for this long
+export const OPENCLAW_PROJECT_PATTERN = '--openclaw-'; // project dir names containing this are OpenClaw-spawned
+
 // ── VS Code Identifiers ─────────────────────────────────────
 export const VIEW_ID = 'pixel-agents.panelView';
 export const COMMAND_SHOW_PANEL = 'pixel-agents.showPanel';

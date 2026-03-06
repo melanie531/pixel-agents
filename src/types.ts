@@ -1,8 +1,10 @@
 import type * as vscode from 'vscode';
 
+export type AgentSource = 'terminal' | 'openclaw';
+
 export interface AgentState {
 	id: number;
-	terminalRef: vscode.Terminal;
+	terminalRef?: vscode.Terminal;
 	projectDir: string;
 	jsonlFile: string;
 	fileOffset: number;
@@ -17,13 +19,17 @@ export interface AgentState {
 	hadToolsInTurn: boolean;
 	/** Workspace folder name (only set for multi-root workspaces) */
 	folderName?: string;
+	/** Where this agent originated from */
+	source: AgentSource;
 }
 
 export interface PersistedAgent {
 	id: number;
-	terminalName: string;
+	terminalName?: string;
 	jsonlFile: string;
 	projectDir: string;
 	/** Workspace folder name (only set for multi-root workspaces) */
 	folderName?: string;
+	/** Where this agent originated from */
+	source?: AgentSource;
 }

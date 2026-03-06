@@ -75,13 +75,14 @@ export async function launchNewTerminal(
 		permissionSent: false,
 		hadToolsInTurn: false,
 		folderName,
+		source: 'terminal',
 	};
 
 	agents.set(id, agent);
 	activeAgentIdRef.current = id;
 	persistAgents();
 	console.log(`[Pixel Agents] Agent ${id}: created for terminal ${terminal.name}`);
-	webview?.postMessage({ type: 'agentCreated', id, folderName });
+	webview?.postMessage({ type: 'agentCreated', id, folderName, source: 'terminal' });
 
 	ensureProjectScan(
 		projectDir, knownJsonlFiles, projectScanTimerRef, activeAgentIdRef,
@@ -145,12 +146,15 @@ export function persistAgents(
 ): void {
 	const persisted: PersistedAgent[] = [];
 	for (const agent of agents.values()) {
+		// Only persist terminal-based agents (OpenClaw agents are discovered at runtime)
+		if (agent.source === 'openclaw') continue;
 		persisted.push({
 			id: agent.id,
-			terminalName: agent.terminalRef.name,
+			terminalName: agent.terminalRef?.name,
 			jsonlFile: agent.jsonlFile,
 			projectDir: agent.projectDir,
 			folderName: agent.folderName,
+			source: agent.source,
 		});
 	}
 	context.workspaceState.update(WORKSPACE_KEY_AGENTS, persisted);
@@ -200,6 +204,7 @@ export function restoreAgents(
 			permissionSent: false,
 			hadToolsInTurn: false,
 			folderName: p.folderName,
+			source: p.source || 'terminal',
 		};
 
 		agents.set(p.id, agent);
@@ -208,7 +213,7 @@ export function restoreAgents(
 
 		if (p.id > maxId) maxId = p.id;
 		// Extract terminal index from name like "Claude Code #3"
-		const match = p.terminalName.match(/#(\d+)$/);
+		const match = p.terminalName?.match(/#(\d+)$/);
 		if (match) {
 			const idx = parseInt(match[1], 10);
 			if (idx > maxIdx) maxIdx = idx;
@@ -277,12 +282,14 @@ export function sendExistingAgents(
 	// Include persisted palette/seatId from separate key
 	const agentMeta = context.workspaceState.get<Record<string, { palette?: number; seatId?: string }>>(WORKSPACE_KEY_AGENT_SEATS, {});
 
-	// Include folderName per agent
+	// Include folderName and source per agent
 	const folderNames: Record<number, string> = {};
+	const sources: Record<number, string> = {};
 	for (const [id, agent] of agents) {
 		if (agent.folderName) {
 			folderNames[id] = agent.folderName;
 		}
+		sources[id] = agent.source;
 	}
 	console.log(`[Pixel Agents] sendExistingAgents: agents=${JSON.stringify(agentIds)}, meta=${JSON.stringify(agentMeta)}`);
 
@@ -291,6 +298,7 @@ export function sendExistingAgents(
 		agents: agentIds,
 		agentMeta,
 		folderNames,
+		sources,
 	});
 
 	sendCurrentAgentStatuses(agents, webview);
