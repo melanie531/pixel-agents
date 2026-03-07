@@ -90,6 +90,9 @@ export function readNewLines(
 	}
 }
 
+/** Max age (ms) for a JSONL file to be considered "active" on startup */
+const ACTIVE_SESSION_MAX_AGE_MS = 120_000; // 2 minutes
+
 export function ensureProjectScan(
 	projectDir: string,
 	knownJsonlFiles: Set<string>,
@@ -105,13 +108,65 @@ export function ensureProjectScan(
 	persistAgents: () => void,
 ): void {
 	if (projectScanTimerRef.current) return;
+
 	// Seed with all existing JSONL files so we only react to truly new ones
+	// BUT also auto-adopt recently-active files that have no agent yet
+	const now = Date.now();
 	try {
 		const files = fs.readdirSync(projectDir)
 			.filter(f => f.endsWith('.jsonl'))
 			.map(f => path.join(projectDir, f));
 		for (const f of files) {
 			knownJsonlFiles.add(f);
+		}
+
+		// Auto-adopt recently-active JSONL files that have no corresponding agent
+		for (const file of files) {
+			// Skip if an agent is already tracking this file
+			let alreadyTracked = false;
+			for (const agent of agents.values()) {
+				if (agent.jsonlFile === file) { alreadyTracked = true; break; }
+			}
+			if (alreadyTracked) continue;
+
+			// Check if file was recently modified (active session)
+			try {
+				const stat = fs.statSync(file);
+				if (now - stat.mtimeMs > ACTIVE_SESSION_MAX_AGE_MS) continue;
+				if (stat.size < 100) continue; // skip tiny/empty files
+
+				// Try to find an unowned terminal to adopt
+				const terminals = vscode.window.terminals;
+				let adopted = false;
+				for (const terminal of terminals) {
+					let owned = false;
+					for (const agent of agents.values()) {
+						if (agent.terminalRef === terminal) { owned = true; break; }
+					}
+					if (!owned) {
+						console.log(`[Pixel Agents] Auto-adopting active session ${path.basename(file)} → terminal "${terminal.name}"`);
+						adoptTerminalForFile(
+							terminal, file, projectDir,
+							nextAgentIdRef, agents, activeAgentIdRef,
+							fileWatchers, pollingTimers, waitingTimers, permissionTimers,
+							webview, persistAgents,
+						);
+						adopted = true;
+						break;
+					}
+				}
+
+				// No matching terminal — create a detached agent (like OpenClaw agents, without terminal)
+				if (!adopted) {
+					console.log(`[Pixel Agents] Auto-adopting active session ${path.basename(file)} (no terminal found)`);
+					createDetachedAgent(
+						file, projectDir,
+						nextAgentIdRef, agents,
+						fileWatchers, pollingTimers, waitingTimers, permissionTimers,
+						webview, persistAgents,
+					);
+				}
+			} catch { /* stat error, skip */ }
 		}
 	} catch { /* dir may not exist yet */ }
 
@@ -218,6 +273,48 @@ function adoptTerminalForFile(
 	persistAgents();
 
 	console.log(`[Pixel Agents] Agent ${id}: adopted terminal "${terminal.name}" for ${path.basename(jsonlFile)}`);
+	webview?.postMessage({ type: 'agentCreated', id, source: 'terminal' });
+
+	startFileWatching(id, jsonlFile, agents, fileWatchers, pollingTimers, waitingTimers, permissionTimers, webview);
+	readNewLines(id, agents, waitingTimers, permissionTimers, webview);
+}
+
+/** Create a detached agent (no terminal) for a JSONL file — used for pre-existing sessions */
+function createDetachedAgent(
+	jsonlFile: string,
+	projectDir: string,
+	nextAgentIdRef: { current: number },
+	agents: Map<number, AgentState>,
+	fileWatchers: Map<number, fs.FSWatcher>,
+	pollingTimers: Map<number, ReturnType<typeof setInterval>>,
+	waitingTimers: Map<number, ReturnType<typeof setTimeout>>,
+	permissionTimers: Map<number, ReturnType<typeof setTimeout>>,
+	webview: vscode.Webview | undefined,
+	persistAgents: () => void,
+): void {
+	const id = nextAgentIdRef.current++;
+	const agent: AgentState = {
+		id,
+		// No terminalRef — session was started outside the extension
+		projectDir,
+		jsonlFile,
+		fileOffset: 0,
+		lineBuffer: '',
+		activeToolIds: new Set(),
+		activeToolStatuses: new Map(),
+		activeToolNames: new Map(),
+		activeSubagentToolIds: new Map(),
+		activeSubagentToolNames: new Map(),
+		isWaiting: false,
+		permissionSent: false,
+		hadToolsInTurn: false,
+		source: 'terminal',
+	};
+
+	agents.set(id, agent);
+	persistAgents();
+
+	console.log(`[Pixel Agents] Agent ${id}: detached agent for ${path.basename(jsonlFile)}`);
 	webview?.postMessage({ type: 'agentCreated', id, source: 'terminal' });
 
 	startFileWatching(id, jsonlFile, agents, fileWatchers, pollingTimers, waitingTimers, permissionTimers, webview);
