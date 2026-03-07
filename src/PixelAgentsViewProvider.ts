@@ -491,11 +491,14 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
 			// Skip OpenClaw agents — they have their own staleness logic in openclawScanner
 			if (agent.source === 'openclaw') continue;
 
+			// Skip agents WITH a terminal — onDidCloseTerminal handles their cleanup
+			if (agent.terminalRef) continue;
+
 			try {
 				const stat = fs.statSync(agent.jsonlFile);
 				const age = now - stat.mtimeMs;
 				if (age > SESSION_STALE_TIMEOUT_MS && agent.activeToolIds.size === 0) {
-					console.log(`[Pixel Agents] Agent ${id}: session stale (${Math.round(age / 1000)}s), will remove`);
+					console.log(`[Pixel Agents] Agent ${id}: detached session stale (${Math.round(age / 1000)}s), will remove`);
 					staleIds.push(id);
 				}
 			} catch {
