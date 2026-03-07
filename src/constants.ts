@@ -32,6 +32,10 @@ export const LAYOUT_FILE_POLL_INTERVAL_MS = 2000;
 // ── Settings Persistence ────────────────────────────────────
 export const GLOBAL_KEY_SOUND_ENABLED = 'pixel-agents.soundEnabled';
 
+// ── Session Staleness ─────────────────────────────────────
+export const SESSION_STALE_CHECK_INTERVAL_MS = 10_000; // check every 10s
+export const SESSION_STALE_TIMEOUT_MS = 60_000; // remove agent if JSONL not written for 60s
+
 // ── OpenClaw Integration ───────────────────────────────────
 export const OPENCLAW_SCAN_INTERVAL_MS = 3000;
 export const OPENCLAW_SESSION_STALE_MS = 120_000; // 2 min — remove agent if JSONL not written for this long

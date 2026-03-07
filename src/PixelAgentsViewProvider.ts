@@ -15,7 +15,7 @@ import {
 import { ensureProjectScan } from './fileWatcher.js';
 import { startOpenClawScanner } from './openclawScanner.js';
 import { loadFurnitureAssets, sendAssetsToWebview, loadFloorTiles, sendFloorTilesToWebview, loadWallTiles, sendWallTilesToWebview, loadCharacterSprites, sendCharacterSpritesToWebview, loadDefaultLayout } from './assetLoader.js';
-import { WORKSPACE_KEY_AGENT_SEATS, GLOBAL_KEY_SOUND_ENABLED } from './constants.js';
+import { WORKSPACE_KEY_AGENT_SEATS, GLOBAL_KEY_SOUND_ENABLED, SESSION_STALE_CHECK_INTERVAL_MS, SESSION_STALE_TIMEOUT_MS } from './constants.js';
 import { writeLayoutToFile, readLayoutFromFile, watchLayoutFile } from './layoutPersistence.js';
 import type { LayoutWatcher } from './layoutPersistence.js';
 
@@ -40,6 +40,9 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
 	// OpenClaw session scanning
 	knownOpenClawFiles = new Set<string>();
 	openClawScanTimer: ReturnType<typeof setInterval> | null = null;
+
+	// Session staleness checker (auto-remove inactive agents)
+	stalenessTimer: ReturnType<typeof setInterval> | null = null;
 
 	// Bundled default layout (loaded from assets/default-layout.json)
 	defaultLayout: Record<string, unknown> | null = null;
@@ -272,6 +275,13 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
 						this.webview, this.persistAgents,
 					);
 				}
+
+				// Start session staleness checker (auto-remove agents whose CC session has exited)
+				if (!this.stalenessTimer) {
+					this.stalenessTimer = setInterval(() => {
+						this.checkStaleAgents();
+					}, SESSION_STALE_CHECK_INTERVAL_MS);
+				}
 			} else if (message.type === 'openSessionsFolder') {
 				const projectDir = getProjectDirPath();
 				if (projectDir && fs.existsSync(projectDir)) {
@@ -464,7 +474,43 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
 		sendExistingAgents(this.agents, this.context, webview);
 	}
 
+	/** Periodically check for agents whose JSONL has gone stale (CC session exited) */
+	private checkStaleAgents(): void {
+		const now = Date.now();
+		for (const [id, agent] of this.agents) {
+			// Skip OpenClaw agents — they have their own staleness logic in openclawScanner
+			if (agent.source === 'openclaw') continue;
+
+			try {
+				const stat = fs.statSync(agent.jsonlFile);
+				const age = now - stat.mtimeMs;
+				if (age > SESSION_STALE_TIMEOUT_MS && agent.activeToolIds.size === 0) {
+					console.log(`[Pixel Agents] Agent ${id}: session stale (${Math.round(age / 1000)}s), removing`);
+					removeAgent(
+						id, this.agents,
+						this.fileWatchers, this.pollingTimers, this.waitingTimers, this.permissionTimers,
+						this.jsonlPollTimers, this.persistAgents,
+					);
+					this.webview?.postMessage({ type: 'agentClosed', id });
+				}
+			} catch {
+				// File doesn't exist or stat error — remove the agent
+				console.log(`[Pixel Agents] Agent ${id}: JSONL file gone, removing`);
+				removeAgent(
+					id, this.agents,
+					this.fileWatchers, this.pollingTimers, this.waitingTimers, this.permissionTimers,
+					this.jsonlPollTimers, this.persistAgents,
+				);
+				this.webview?.postMessage({ type: 'agentClosed', id });
+			}
+		}
+	}
+
 	dispose() {
+		if (this.stalenessTimer) {
+			clearInterval(this.stalenessTimer);
+			this.stalenessTimer = null;
+		}
 		if (this.openClawScanTimer) {
 			clearInterval(this.openClawScanTimer);
 			this.openClawScanTimer = null;
