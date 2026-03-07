@@ -88,11 +88,6 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
 		});
 	}
 
-	/** Broadcast a message to all active webviews (panel + pop-out) */
-	private broadcast(message: unknown): void {
-		this.webview?.postMessage(message);
-		this.popOutWebview?.postMessage(message);
-	}
 
 	private persistAgents = (): void => {
 		persistAgents(this.agents, this.context);
@@ -350,8 +345,46 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
 		});
 	}
 
-	/** Refresh the webview(s) by re-assigning HTML, which triggers a full reload */
+	/** Refresh the webview(s): clean up all state, then re-assign HTML to trigger full re-init */
 	refresh(): void {
+		// Stop all per-agent file watchers and timers
+		for (const [id, agent] of this.agents) {
+			this.fileWatchers.get(id)?.close();
+			this.fileWatchers.delete(id);
+			const pt = this.pollingTimers.get(id);
+			if (pt) clearInterval(pt);
+			this.pollingTimers.delete(id);
+			const jpt = this.jsonlPollTimers.get(id);
+			if (jpt) clearInterval(jpt);
+			this.jsonlPollTimers.delete(id);
+			try { fs.unwatchFile(agent.jsonlFile); } catch { /* ignore */ }
+		}
+
+		// Stop project scan timer so ensureProjectScan re-runs
+		if (this.projectScanTimer.current) {
+			clearInterval(this.projectScanTimer.current);
+			this.projectScanTimer.current = null;
+		}
+
+		// Stop OpenClaw scanner so it restarts on webviewReady
+		if (this.openClawScanTimer) {
+			clearInterval(this.openClawScanTimer);
+			this.openClawScanTimer = null;
+		}
+
+		// Stop staleness timer
+		if (this.stalenessTimer) {
+			clearInterval(this.stalenessTimer);
+			this.stalenessTimer = null;
+		}
+
+		// Clear in-memory state (will be rebuilt from persistence + live scan)
+		this.agents.clear();
+		this.knownJsonlFiles.clear();
+		this.knownOpenClawFiles.clear();
+		this.activeAgentId.current = null;
+
+		// Re-assign HTML → webview reloads → sends webviewReady → full re-initialization
 		if (this.webviewView) {
 			this.webviewView.webview.html = getWebviewContent(this.webviewView.webview, this.extensionUri);
 		}

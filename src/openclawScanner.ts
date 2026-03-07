@@ -93,22 +93,24 @@ function scanOpenClawSessions(
 		}
 	}
 
-	// Clean up stale OpenClaw agents
+	// Clean up stale OpenClaw agents (collect IDs first to avoid Map mutation during iteration)
+	const staleOpenClawIds: number[] = [];
 	for (const [agentId, agent] of agents) {
 		if (agent.source !== 'openclaw') continue;
 
 		let stat: fs.Stats;
 		try { stat = fs.statSync(agent.jsonlFile); } catch {
-			// File gone — remove agent
-			removeOpenClawAgent(agentId, agents, knownOpenClawFiles, fileWatchers, pollingTimers, waitingTimers, permissionTimers, webview);
-			persistAgents();
+			staleOpenClawIds.push(agentId);
 			continue;
 		}
 		const age = now - stat.mtimeMs;
 		if (age > OPENCLAW_SESSION_STALE_MS) {
-			removeOpenClawAgent(agentId, agents, knownOpenClawFiles, fileWatchers, pollingTimers, waitingTimers, permissionTimers, webview);
-			persistAgents();
+			staleOpenClawIds.push(agentId);
 		}
+	}
+	for (const agentId of staleOpenClawIds) {
+		removeOpenClawAgent(agentId, agents, knownOpenClawFiles, fileWatchers, pollingTimers, waitingTimers, permissionTimers, webview);
+		persistAgents();
 	}
 }
 
