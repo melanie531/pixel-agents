@@ -38,7 +38,7 @@ export const SESSION_STALE_TIMEOUT_MS = 300_000; // 5 min — only for detached 
 
 // ── OpenClaw Integration ───────────────────────────────────
 export const OPENCLAW_SCAN_INTERVAL_MS = 1000;
-export const OPENCLAW_SESSION_STALE_MS = 120_000; // 2 min — remove agent if JSONL not written for this long
+export const OPENCLAW_SESSION_STALE_MS = 600_000; // 10 min — remove agent if JSONL not written for this long
 export const OPENCLAW_PROJECT_PATTERN = '--openclaw-'; // project dir names containing this are OpenClaw-spawned
 
 // ── VS Code Identifiers ─────────────────────────────────────
