@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { PixelAgentsViewProvider, getWebviewContent } from './PixelAgentsViewProvider.js';
-import { VIEW_ID, COMMAND_SHOW_PANEL, COMMAND_EXPORT_DEFAULT_LAYOUT, COMMAND_POP_OUT } from './constants.js';
+import { VIEW_ID, COMMAND_SHOW_PANEL, COMMAND_EXPORT_DEFAULT_LAYOUT, COMMAND_POP_OUT, COMMAND_REFRESH } from './constants.js';
 
 let providerInstance: PixelAgentsViewProvider | undefined;
 let popOutPanel: vscode.WebviewPanel | undefined;
@@ -22,6 +22,15 @@ export function activate(context: vscode.ExtensionContext) {
 	context.subscriptions.push(
 		vscode.commands.registerCommand(COMMAND_EXPORT_DEFAULT_LAYOUT, () => {
 			provider.exportDefaultLayout();
+		})
+	);
+
+	context.subscriptions.push(
+		vscode.commands.registerCommand(COMMAND_REFRESH, () => {
+			provider.refresh();
+			if (popOutPanel) {
+				popOutPanel.webview.html = getWebviewContent(popOutPanel.webview, context.extensionUri);
+			}
 		})
 	);
 

@@ -350,6 +350,13 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
 		});
 	}
 
+	/** Refresh the webview(s) by re-assigning HTML, which triggers a full reload */
+	refresh(): void {
+		if (this.webviewView) {
+			this.webviewView.webview.html = getWebviewContent(this.webviewView.webview, this.extensionUri);
+		}
+	}
+
 	/** Export current saved layout to webview-ui/public/assets/default-layout.json (dev utility) */
 	exportDefaultLayout(): void {
 		const layout = readLayoutFromFile();

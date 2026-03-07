@@ -31,6 +31,10 @@
       {
         "command": "pixel-agents.popOut",
         "title": "Pixel Agents: Pop Out Window"
+      },
+      {
+        "command": "pixel-agents.refresh",
+        "title": "Pixel Agents: Refresh"
       }
     ],
     "viewsContainers": {

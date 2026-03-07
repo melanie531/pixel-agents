@@ -218,8 +218,20 @@ export function restoreAgents(
 	let restoredProjectDir: string | null = null;
 
 	for (const p of persisted) {
-		const terminal = liveTerminals.find(t => t.name === p.terminalName);
-		if (!terminal) continue;
+		// Try to match a live terminal by name (for agents launched via "+ Agent")
+		const terminal = p.terminalName
+			? liveTerminals.find(t => t.name === p.terminalName)
+			: undefined;
+
+		// Skip if this agent HAD a terminal but it's gone (session ended during reload)
+		if (p.terminalName && !terminal) continue;
+
+		// For detached agents (no terminalName), only restore if JSONL file still exists
+		if (!p.terminalName) {
+			try {
+				if (!fs.existsSync(p.jsonlFile)) continue;
+			} catch { continue; }
+		}
 
 		const agent: AgentState = {
 			id: p.id,
@@ -242,7 +254,7 @@ export function restoreAgents(
 
 		agents.set(p.id, agent);
 		knownJsonlFiles.add(p.jsonlFile);
-		console.log(`[Pixel Agents] Restored agent ${p.id} → terminal "${p.terminalName}"`);
+		console.log(`[Pixel Agents] Restored agent ${p.id} → ${terminal ? `terminal "${p.terminalName}"` : 'detached (no terminal)'}`);
 
 		if (p.id > maxId) maxId = p.id;
 		// Extract terminal index from name like "Claude Code #3"
