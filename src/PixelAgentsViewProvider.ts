@@ -47,14 +47,48 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
 	// Cross-window layout sync
 	layoutWatcher: LayoutWatcher | null = null;
 
+	// Pop-out panel webview (separate window)
+	private popOutWebview: vscode.Webview | undefined;
+	private popOutDisposables: vscode.Disposable[] = [];
+
 	constructor(private readonly context: vscode.ExtensionContext) {}
 
 	private get extensionUri(): vscode.Uri {
 		return this.context.extensionUri;
 	}
 
+	/**
+	 * Returns a broadcasting Proxy: any postMessage() call is forwarded to
+	 * BOTH the panel webview and the pop-out webview (if attached).
+	 * Because the Proxy captures `self`, closures that store this reference
+	 * will always broadcast to the current set of webviews at call time.
+	 */
 	private get webview(): vscode.Webview | undefined {
-		return this.webviewView?.webview;
+		const panelWv = this.webviewView?.webview;
+		if (!panelWv && !this.popOutWebview) return undefined;
+		const primary = panelWv ?? this.popOutWebview;
+		if (!primary) return undefined;
+		const self = this;
+		return new Proxy(primary, {
+			get(target, prop, receiver) {
+				if (prop === 'postMessage') {
+					return (message: unknown): Thenable<boolean> => {
+						self.popOutWebview?.postMessage(message);
+						const panel = self.webviewView?.webview;
+						if (panel) return panel.postMessage(message);
+						return Promise.resolve(true);
+					};
+				}
+				const current = self.webviewView?.webview ?? self.popOutWebview ?? target;
+				return Reflect.get(current, prop, receiver);
+			},
+		});
+	}
+
+	/** Broadcast a message to all active webviews (panel + pop-out) */
+	private broadcast(message: unknown): void {
+		this.webview?.postMessage(message);
+		this.popOutWebview?.postMessage(message);
 	}
 
 	private persistAgents = (): void => {
@@ -333,6 +367,101 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
 			console.log('[Pixel Agents] External layout change — pushing to webview');
 			this.webview?.postMessage({ type: 'layoutLoaded', layout });
 		});
+	}
+
+	/** Attach a pop-out WebviewPanel's webview so it receives the same messages */
+	attachPopOutWebview(webview: vscode.Webview): void {
+		this.popOutWebview = webview;
+
+		// Handle the same message types from the pop-out panel
+		const msgDisposable = webview.onDidReceiveMessage(async (message) => {
+			// Re-use the same handler as the panel webview by forwarding
+			if (message.type === 'openClaude') {
+				await launchNewTerminal(
+					this.nextAgentId, this.nextTerminalIndex,
+					this.agents, this.activeAgentId, this.knownJsonlFiles,
+					this.fileWatchers, this.pollingTimers, this.waitingTimers, this.permissionTimers,
+					this.jsonlPollTimers, this.projectScanTimer,
+					this.webview, this.persistAgents,
+					message.folderPath as string | undefined,
+				);
+			} else if (message.type === 'focusAgent') {
+				const agent = this.agents.get(message.id);
+				if (agent?.terminalRef) agent.terminalRef.show();
+			} else if (message.type === 'closeAgent') {
+				const agent = this.agents.get(message.id);
+				if (agent?.terminalRef) agent.terminalRef.dispose();
+			} else if (message.type === 'saveAgentSeats') {
+				this.context.workspaceState.update(WORKSPACE_KEY_AGENT_SEATS, message.seats);
+			} else if (message.type === 'saveLayout') {
+				this.layoutWatcher?.markOwnWrite();
+				writeLayoutToFile(message.layout as Record<string, unknown>);
+				// Sync to panel webview too
+				this.webview?.postMessage({ type: 'layoutLoaded', layout: message.layout });
+			} else if (message.type === 'setSoundEnabled') {
+				this.context.globalState.update(GLOBAL_KEY_SOUND_ENABLED, message.enabled);
+			} else if (message.type === 'webviewReady') {
+				// Initialize the pop-out webview with current state
+				this.initializeWebview(webview);
+			}
+		});
+		this.popOutDisposables.push(msgDisposable);
+	}
+
+	/** Detach the pop-out webview on panel close */
+	detachPopOutWebview(): void {
+		this.popOutDisposables.forEach(d => d.dispose());
+		this.popOutDisposables = [];
+		this.popOutWebview = undefined;
+	}
+
+	/** Initialize a webview with assets, layout, and existing agents */
+	private initializeWebview(webview: vscode.Webview): void {
+		const soundEnabled = this.context.globalState.get<boolean>(GLOBAL_KEY_SOUND_ENABLED, true);
+		webview.postMessage({ type: 'settingsLoaded', soundEnabled });
+
+		const wsFolders = vscode.workspace.workspaceFolders;
+		if (wsFolders && wsFolders.length > 1) {
+			webview.postMessage({
+				type: 'workspaceFolders',
+				folders: wsFolders.map(f => ({ name: f.name, path: f.uri.fsPath })),
+			});
+		}
+
+		// Load and send assets
+		(async () => {
+			try {
+				const extensionPath = this.extensionUri.fsPath;
+				const bundledAssetsDir = path.join(extensionPath, 'dist', 'assets');
+				let assetsRoot: string | null = null;
+				if (fs.existsSync(bundledAssetsDir)) {
+					assetsRoot = path.join(extensionPath, 'dist');
+				} else {
+					const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+					if (workspaceRoot) assetsRoot = workspaceRoot;
+				}
+
+				if (assetsRoot) {
+					const charSprites = await loadCharacterSprites(assetsRoot);
+					if (charSprites) sendCharacterSpritesToWebview(webview, charSprites);
+
+					const floorTiles = await loadFloorTiles(assetsRoot);
+					if (floorTiles) sendFloorTilesToWebview(webview, floorTiles);
+
+					const wallTiles = await loadWallTiles(assetsRoot);
+					if (wallTiles) sendWallTilesToWebview(webview, wallTiles);
+
+					const assets = await loadFurnitureAssets(assetsRoot);
+					if (assets) sendAssetsToWebview(webview, assets);
+				}
+			} catch (err) {
+				console.error('[Extension] ❌ Error loading assets for pop-out:', err);
+			}
+			sendLayout(this.context, webview, this.defaultLayout);
+		})();
+
+		// Send existing agents
+		sendExistingAgents(this.agents, this.context, webview);
 	}
 
 	dispose() {

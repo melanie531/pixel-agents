@@ -27,6 +27,10 @@
       {
         "command": "pixel-agents.exportDefaultLayout",
         "title": "Pixel Agents: Export Layout as Default"
+      },
+      {
+        "command": "pixel-agents.popOut",
+        "title": "Pixel Agents: Pop Out Window"
       }
     ],
     "viewsContainers": {

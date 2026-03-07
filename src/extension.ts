@@ -1,8 +1,9 @@
 import * as vscode from 'vscode';
-import { PixelAgentsViewProvider } from './PixelAgentsViewProvider.js';
-import { VIEW_ID, COMMAND_SHOW_PANEL, COMMAND_EXPORT_DEFAULT_LAYOUT } from './constants.js';
+import { PixelAgentsViewProvider, getWebviewContent } from './PixelAgentsViewProvider.js';
+import { VIEW_ID, COMMAND_SHOW_PANEL, COMMAND_EXPORT_DEFAULT_LAYOUT, COMMAND_POP_OUT } from './constants.js';
 
 let providerInstance: PixelAgentsViewProvider | undefined;
+let popOutPanel: vscode.WebviewPanel | undefined;
 
 export function activate(context: vscode.ExtensionContext) {
 	const provider = new PixelAgentsViewProvider(context);
@@ -23,8 +24,35 @@ export function activate(context: vscode.ExtensionContext) {
 			provider.exportDefaultLayout();
 		})
 	);
+
+	context.subscriptions.push(
+		vscode.commands.registerCommand(COMMAND_POP_OUT, () => {
+			if (popOutPanel) {
+				popOutPanel.reveal();
+				return;
+			}
+
+			popOutPanel = vscode.window.createWebviewPanel(
+				'pixel-agents.popOutView',
+				'Pixel Agents',
+				vscode.ViewColumn.Two,
+				{ enableScripts: true, retainContextWhenHidden: true },
+			);
+
+			popOutPanel.webview.html = getWebviewContent(popOutPanel.webview, context.extensionUri);
+
+			// Bridge messages between pop-out panel and the provider
+			provider.attachPopOutWebview(popOutPanel.webview);
+
+			popOutPanel.onDidDispose(() => {
+				provider.detachPopOutWebview();
+				popOutPanel = undefined;
+			});
+		})
+	);
 }
 
 export function deactivate() {
 	providerInstance?.dispose();
+	popOutPanel?.dispose();
 }
