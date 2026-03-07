@@ -37,14 +37,44 @@ export async function launchNewTerminal(
 	const cwd = folderPath || folders?.[0]?.uri.fsPath;
 	const isMultiRoot = !!(folders && folders.length > 1);
 	const idx = nextTerminalIndexRef.current++;
+
+	// Read user configuration for launch command
+	const config = vscode.workspace.getConfiguration('pixel-agents');
+	const envFilePath = config.get<string>('launchEnvFile', '');
+	const launchCommand = config.get<string>('launchCommand', 'claude');
+	const launchFlags = config.get<string>('launchFlags', '');
+
+	// Parse env file if configured
+	const terminalEnv: Record<string, string> = {};
+	if (envFilePath) {
+		try {
+			const envContent = fs.readFileSync(envFilePath, 'utf-8');
+			for (const line of envContent.split('\n')) {
+				const trimmed = line.trim();
+				if (!trimmed || trimmed.startsWith('#')) continue;
+				const eqIdx = trimmed.indexOf('=');
+				if (eqIdx > 0) {
+					const key = trimmed.substring(0, eqIdx).trim();
+					const value = trimmed.substring(eqIdx + 1).trim();
+					terminalEnv[key] = value;
+				}
+			}
+			console.log(`[Pixel Agents] Loaded ${Object.keys(terminalEnv).length} env vars from ${envFilePath}`);
+		} catch (e) {
+			console.log(`[Pixel Agents] Failed to read env file ${envFilePath}: ${e}`);
+		}
+	}
+
 	const terminal = vscode.window.createTerminal({
 		name: `${TERMINAL_NAME_PREFIX} #${idx}`,
 		cwd,
+		env: Object.keys(terminalEnv).length > 0 ? terminalEnv : undefined,
 	});
 	terminal.show();
 
 	const sessionId = crypto.randomUUID();
-	terminal.sendText(`claude --session-id ${sessionId}`);
+	const flagsPart = launchFlags ? ` ${launchFlags}` : '';
+	terminal.sendText(`${launchCommand}${flagsPart} --session-id ${sessionId}`);
 
 	const projectDir = getProjectDirPath(cwd);
 	if (!projectDir) {

@@ -42,6 +42,26 @@
         }
       ]
     },
+    "configuration": {
+      "title": "Pixel Agents",
+      "properties": {
+        "pixel-agents.launchEnvFile": {
+          "type": "string",
+          "default": "",
+          "description": "Path to an env file to source before launching Claude Code (e.g. /path/to/.env_bedrock). Variables are passed as terminal environment."
+        },
+        "pixel-agents.launchCommand": {
+          "type": "string",
+          "default": "claude",
+          "description": "Command to launch Claude Code (default: 'claude'). The --session-id flag will be appended automatically."
+        },
+        "pixel-agents.launchFlags": {
+          "type": "string",
+          "default": "",
+          "description": "Additional flags to pass to the claude command (e.g. '--dangerously-skip-permissions')."
+        }
+      }
+    },
     "views": {
       "pixel-agents-panel": [
         {
