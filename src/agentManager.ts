@@ -179,8 +179,6 @@ export function persistAgents(
 ): void {
 	const persisted: PersistedAgent[] = [];
 	for (const agent of agents.values()) {
-		// Only persist terminal-based agents (OpenClaw agents are discovered at runtime)
-		if (agent.source === 'openclaw') continue;
 		persisted.push({
 			id: agent.id,
 			terminalName: agent.terminalRef?.name,
@@ -199,6 +197,7 @@ export function restoreAgents(
 	nextTerminalIndexRef: { current: number },
 	agents: Map<number, AgentState>,
 	knownJsonlFiles: Set<string>,
+	knownOpenClawFiles: Set<string>,
 	fileWatchers: Map<number, fs.FSWatcher>,
 	pollingTimers: Map<number, ReturnType<typeof setInterval>>,
 	waitingTimers: Map<number, ReturnType<typeof setTimeout>>,
@@ -254,7 +253,9 @@ export function restoreAgents(
 
 		agents.set(p.id, agent);
 		knownJsonlFiles.add(p.jsonlFile);
-		console.log(`[Pixel Agents] Restored agent ${p.id} → ${terminal ? `terminal "${p.terminalName}"` : 'detached (no terminal)'}`);
+		// Register with OpenClaw known files so scanner doesn't create duplicates
+		if (p.source === 'openclaw') knownOpenClawFiles.add(p.jsonlFile);
+		console.log(`[Pixel Agents] Restored agent ${p.id} → ${terminal ? `terminal "${p.terminalName}"` : `detached (${p.source})`}`);
 
 		if (p.id > maxId) maxId = p.id;
 		// Extract terminal index from name like "Claude Code #3"

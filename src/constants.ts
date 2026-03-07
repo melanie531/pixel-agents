@@ -37,7 +37,7 @@ export const SESSION_STALE_CHECK_INTERVAL_MS = 10_000; // check every 10s
 export const SESSION_STALE_TIMEOUT_MS = 300_000; // 5 min — only for detached agents (no terminal)
 
 // ── OpenClaw Integration ───────────────────────────────────
-export const OPENCLAW_SCAN_INTERVAL_MS = 3000;
+export const OPENCLAW_SCAN_INTERVAL_MS = 1000;
 export const OPENCLAW_SESSION_STALE_MS = 120_000; // 2 min — remove agent if JSONL not written for this long
 export const OPENCLAW_PROJECT_PATTERN = '--openclaw-'; // project dir names containing this are OpenClaw-spawned
 

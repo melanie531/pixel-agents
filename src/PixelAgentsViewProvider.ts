@@ -131,7 +131,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
 				restoreAgents(
 					this.context,
 					this.nextAgentId, this.nextTerminalIndex,
-					this.agents, this.knownJsonlFiles,
+					this.agents, this.knownJsonlFiles, this.knownOpenClawFiles,
 					this.fileWatchers, this.pollingTimers, this.waitingTimers, this.permissionTimers,
 					this.jsonlPollTimers, this.projectScanTimer, this.activeAgentId,
 					this.webview, this.persistAgents,
