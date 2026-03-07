@@ -277,11 +277,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
 				}
 
 				// Start session staleness checker (auto-remove agents whose CC session has exited)
-				if (!this.stalenessTimer) {
-					this.stalenessTimer = setInterval(() => {
-						this.checkStaleAgents();
-					}, SESSION_STALE_CHECK_INTERVAL_MS);
-				}
+				this.ensureStalenessTimer();
 			} else if (message.type === 'openSessionsFolder') {
 				const projectDir = getProjectDirPath();
 				if (projectDir && fs.existsSync(projectDir)) {
@@ -347,7 +343,8 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
 						this.fileWatchers, this.pollingTimers, this.waitingTimers, this.permissionTimers,
 						this.jsonlPollTimers, this.persistAgents,
 					);
-					webviewView.webview.postMessage({ type: 'agentClosed', id });
+					// Use broadcasting webview so pop-out also gets notified
+					this.webview?.postMessage({ type: 'agentClosed', id });
 				}
 			}
 		});
@@ -425,8 +422,19 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
 		this.popOutWebview = undefined;
 	}
 
+	/** Ensure the staleness timer is running (called from both panel and pop-out) */
+	private ensureStalenessTimer(): void {
+		if (!this.stalenessTimer) {
+			this.stalenessTimer = setInterval(() => {
+				this.checkStaleAgents();
+			}, SESSION_STALE_CHECK_INTERVAL_MS);
+		}
+	}
+
 	/** Initialize a webview with assets, layout, and existing agents */
 	private initializeWebview(webview: vscode.Webview): void {
+		// Make sure staleness timer runs even if only pop-out is used
+		this.ensureStalenessTimer();
 		const soundEnabled = this.context.globalState.get<boolean>(GLOBAL_KEY_SOUND_ENABLED, true);
 		webview.postMessage({ type: 'settingsLoaded', soundEnabled });
 
@@ -477,6 +485,8 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
 	/** Periodically check for agents whose JSONL has gone stale (CC session exited) */
 	private checkStaleAgents(): void {
 		const now = Date.now();
+		const staleIds: number[] = [];
+
 		for (const [id, agent] of this.agents) {
 			// Skip OpenClaw agents — they have their own staleness logic in openclawScanner
 			if (agent.source === 'openclaw') continue;
@@ -485,24 +495,23 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
 				const stat = fs.statSync(agent.jsonlFile);
 				const age = now - stat.mtimeMs;
 				if (age > SESSION_STALE_TIMEOUT_MS && agent.activeToolIds.size === 0) {
-					console.log(`[Pixel Agents] Agent ${id}: session stale (${Math.round(age / 1000)}s), removing`);
-					removeAgent(
-						id, this.agents,
-						this.fileWatchers, this.pollingTimers, this.waitingTimers, this.permissionTimers,
-						this.jsonlPollTimers, this.persistAgents,
-					);
-					this.webview?.postMessage({ type: 'agentClosed', id });
+					console.log(`[Pixel Agents] Agent ${id}: session stale (${Math.round(age / 1000)}s), will remove`);
+					staleIds.push(id);
 				}
 			} catch {
 				// File doesn't exist or stat error — remove the agent
-				console.log(`[Pixel Agents] Agent ${id}: JSONL file gone, removing`);
-				removeAgent(
-					id, this.agents,
-					this.fileWatchers, this.pollingTimers, this.waitingTimers, this.permissionTimers,
-					this.jsonlPollTimers, this.persistAgents,
-				);
-				this.webview?.postMessage({ type: 'agentClosed', id });
+				console.log(`[Pixel Agents] Agent ${id}: JSONL file gone, will remove`);
+				staleIds.push(id);
 			}
+		}
+
+		for (const id of staleIds) {
+			removeAgent(
+				id, this.agents,
+				this.fileWatchers, this.pollingTimers, this.waitingTimers, this.permissionTimers,
+				this.jsonlPollTimers, this.persistAgents,
+			);
+			this.webview?.postMessage({ type: 'agentClosed', id });
 		}
 	}
 
